@@ -47,12 +47,13 @@ func New(cfg *config.Whisper, webhook *webhook.Client) (*Engine, error) {
 
 // Engine is the whisper engine.
 type Engine struct {
-	cfg      *config.Whisper
-	webhook  *webhook.Client
-	ctx      whisper.Context
-	model    whisper.Model
-	segments []whisper.Segment
-	progress int
+	cfg        *config.Whisper
+	webhook    *webhook.Client
+	ctx        whisper.Context
+	model      whisper.Model
+	segments   []whisper.Segment
+	transcript strings.Builder
+	progress   int
 }
 
 // Transcribe converts audio to text.
@@ -145,6 +146,16 @@ func (e *Engine) Transcript() error {
 func (e *Engine) cbSegment() func(segment whisper.Segment) {
 	return func(segment whisper.Segment) {
 		e.segments = append(e.segments, segment)
+		// The bindings trim each segment's text. Keep the original spacing
+		// from text tokens while the model is still available to classify them.
+		if len(segment.Tokens) == 0 {
+			e.transcript.WriteString(segment.Text)
+		}
+		for _, token := range segment.Tokens {
+			if e.ctx.IsText(token) {
+				e.transcript.WriteString(token.Text)
+			}
+		}
 		if !e.cfg.PrintSegment {
 			return
 		}
@@ -230,9 +241,7 @@ func (e *Engine) Save(format string) error {
 
 		}
 	case FormatTxt:
-		for _, segment := range e.segments {
-			text += segment.Text
-		}
+		text = strings.TrimSpace(e.transcript.String())
 	case FormatCSV:
 		text = "start,end,text\n"
 		for _, segment := range e.segments {
