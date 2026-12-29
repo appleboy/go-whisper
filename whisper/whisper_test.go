@@ -1,6 +1,8 @@
 package whisper
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/appleboy/go-whisper/config"
@@ -61,5 +63,38 @@ func TestEngine_getOutputPath(t *testing.T) {
 				t.Errorf("Engine.getOutputPath() = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+type textContext struct{ whisper.Context }
+
+func (textContext) IsText(token whisper.Token) bool { return token.Id != 99 }
+
+func TestSaveTextPreservesTokenSpacing(t *testing.T) {
+	e := &Engine{
+		cfg: &config.Whisper{AudioPath: filepath.Join(t.TempDir(), "sample.wav")},
+		ctx: textContext{},
+	}
+	add := e.cbSegment()
+	add(whisper.Segment{Text: "merci beaucoup", Tokens: []whisper.Token{
+		{Id: 99, Text: "[_BEG_]"}, {Text: " merci"}, {Text: " beaucoup"},
+	}})
+	add(whisper.Segment{Text: "et à la prochaine", Tokens: []whisper.Token{
+		{Text: " et"}, {Text: " à la prochaine"},
+	}})
+	add(whisper.Segment{Text: ".", Tokens: []whisper.Token{{Text: "."}}})
+	add(whisper.Segment{Text: "你好", Tokens: []whisper.Token{{Text: " 你好"}}})
+	add(whisper.Segment{Text: "世界", Tokens: []whisper.Token{{Text: "世界"}}})
+	add(whisper.Segment{Text: "!"})
+
+	if err := e.Save("txt"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(e.getOutputPath("txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "merci beaucoup et à la prochaine. 你好世界!"; string(got) != want {
+		t.Errorf("saved text = %q, want %q", got, want)
 	}
 }
